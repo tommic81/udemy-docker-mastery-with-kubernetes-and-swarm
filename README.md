@@ -2947,3 +2947,209 @@ AH00558: httpd: Could not reliably determine the server's fully qualified domain
 AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using 10.244.0.5. Set the 'ServerName' directive globally to suppress this message
 
 ```
+## Exposing Kubernetes Ports
+- **kubectl expose** creates a service for existing pods
+- A service is a stable address for pod(s)
+- If we want to connect to pod(s), we need a service
+- **CoreDNS** allows us to resolve services by name
+- There are different types of services
+  - ClusterIP
+  - NodePort
+  - LoadBalancer
+  - ExternalName
+  
+- [Service - docs](https://kubernetes.io/docs/concepts/services-networking/service/)
+- [Services - tutorial](https://kubernetes.io/docs/tutorials/services/)
+
+### Service Types
+- ClusterIP (default) 
+  - Only availablein a Cluster
+  - Single, internal virtual IP allocated
+  - Only reachable from within cluster (nodes and pods)
+  - Pods can reach service on apps port number
+- NodePort
+  - High port allocated on each node
+  - Port is open on every node’s IP
+  - Anyone can connect (if they can reach node)
+  - Other pods need to be updated to this port
+- These services are always available in Kubernetes
+- LoadBalancer
+  - Controls a LB endpoint external to the cluster
+  - Only available when infra provider gives you a LB (AWS ELB, etc)
+  - Creates NodePort+ClusterIP services, tells LB to send to NodePort
+- ExternalName
+  - Adds CNAME DNS record to CoreDNS only
+  - Not used for Pods, but for giving pods a DNS name to use for something outside Kubernetes
+  
+### MicroK8s and DNS for Services
+Internal cluster DNS isn't a "mandatory required feature" of Kubernetes. It's not required like the other parts (etcd, API, scheduler, controller manager, and kubelet).
+
+The standard DNS used in Kubernetes is [the CoreDNS project](https://coredns.io/), and is usually installed as part of your Kubernetes distribution because you can't use Kubernetes Service resources without it. In order to talk from one Pod to another pod, you usually need a Service endpoint, and that requires friendly DNS names, which require CoreDNS to resolve inside the cluster network. Services are used in every cluster.
+
+However, MicroK8s tries to be as minimal as possible on a default install (hence the name), requiring one extra step to install CoreDNS. If you're using MicroK8s, you'll need to enable DNS now in order to continue with this course:
+
+```
+microk8s enable dns
+```
+
+To check the status of all features/add-in's in MicroK8s:
+
+```
+microk8s status
+```
+
+For more MicroK8s info, there's [the getting started guide](https://microk8s.io/docs/getting-started), and [the command reference](https://canonical.com/microk8s/docs/command-reference).
+
+
+### Creating a ClusterIP Services
+- [Using a Service to Expose Your App](https://kubernetes.io/docs/tutorials/kubernetes-basics/expose/expose-intro/)
+
+```
+# Open two shell windows so we can watch this
+> kubectl get pods -w
+NAME                     READY   STATUS    RESTARTS   AGE
+httpenv-b9b9c86d-xfpjn   0/1     Pending   0          0s
+httpenv-b9b9c86d-xfpjn   0/1     Pending   0          0s
+httpenv-b9b9c86d-xfpjn   0/1     ContainerCreating   0          0s
+httpenv-b9b9c86d-xfpjn   0/1     ContainerCreating   0          1s
+httpenv-b9b9c86d-xfpjn   1/1     Running             0          3s
+
+# In second window, lets start a simple http server using sample
+code
+> kubectl create deployment httpenv --image=bretfisher/httpenv
+deployment.apps/httpenv created
+
+# Scale it to 5 replicas
+> kubectl scale deployment/httpenv --replicas=5
+deployment.apps/httpenv scaled
+
+# Let's create a ClusterIP service (default)
+> kubectl expose deployment/httpenv --port 8888
+service/httpenv exposed
+
+> kubectl get service
+NAME         TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+httpenv      ClusterIP   10.111.48.123   <none>        8888/TCP   51s
+kubernetes   ClusterIP   10.96.0.1       <none>        443/TCP    69d
+```
+#### cURL the ClusterIP Service
+- Remember this IP is cluster internal only.
+- Create a Pod and connect to shell *in** the cluster
+```
+# --rm - when the pod stops, remove it
+# --ot add shell into the pod 
+# -- stop looking for options, only commands left
+> kubectl run tmp-shell --rm -it --image bretfisher/netshoot -- bash
+If you don't see a command prompt, try pressing enter.
+tmp-shell:~#
+
+tmp-shell:~# curl httpenv:8888
+{"HOME":"/root","HOSTNAME":"httpenv-b9b9c86d-fjvxf","KUBERNETES_PORT":"tcp://10.96.0.1:443","KUBERNETES_PORT_443_TCP":"tcp://10.96.0.1:443","KUBERNETES_PORT_443_TCP_ADDR":"10.96.0.1","KUBERNETES_PORT_443_TCP_PORT":"443","KUBERNETES_PORT_443_TCP_PROTO":"tcp","KUBERNETES_SERVICE_HOST":"10.96.0.1","KUBERNETES_SERVICE_PORT":"443","KUBERNETES_SERVICE_PORT_HTTPS":"443","PATH":"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}tmp-shell:~#
+```
+
+### Running a shell in Kubernetes pods
+Since version 1.18, the kubectl run command only creates a single pod, with a single container from a single image. Here's what --help says about the run command format:
+
+```
+kubectl run NAME --image=image [--env="key=value"] [--port=port] [--dry-run=server|client] [--overrides=inline-json] [--command] -- [COMMAND] [args...] [options]
+```
+
+Man, that's confusing, and it took me a while to understand all the parts of that:
+
+1. `kubectl run NAME`: that's the easy part. The run command requires a name. It also requires an image to create the container from. Name and image are the only two required parts of a `run` command.
+
+2. `--rm`: Like `docker run`, it will delete the pod after it exits.
+
+3. `-it`: Like `docker run`, this is shorthand for two different options. They can exist together because the short version of each option only requires one dash, and like docker and many other Linux commands, single-letter options can be combined in a shorthand. `-i` is short for `--stdin=true` and keeps the input connection open between your shell and the container (so we can type multiple commands like curl without having to start a new container.) `-`t is short for `--tty=true` and allocates a virtual terminal for us to use in the container (which we run a bash shell in that tty).  We often use these two options together when we want a shell inside a container (via `run`, `exec`, etc.)
+
+4. `--image`: The container image we want to start the container from. It's required in a `run` command.
+
+5. `-- [COMMAND] [args...] [options]`: This is the tricky part. The double-dash is a common shell way for tools "to signify the end of command options, after which only positional arguments are accepted." In this case the double-dash separates the kubectl CLI options and allows us to overwrite the Dockerfile CMD with a new command and arguments/options.  Unlike docker run, kubectl run requires the double-dash to override the command. You can also just use `--command` rather than the double dash, but I tend to prefer the double-dash method because it's used in many other areas of Linux shells and it also doesn't require me to quote the whole command I want to override.
+
+### Creating a NodePort and LoadBalancer Service
+- [NodePort docs](https://kubernetes.io/docs/concepts/services-networking/service/#nodeport)
+
+```
+> kubectl get all
+NAME                         READY   STATUS    RESTARTS   AGE
+pod/httpenv-b9b9c86d-f25gn   1/1     Running   0          143m
+pod/httpenv-b9b9c86d-fjvxf   1/1     Running   0          143m
+pod/httpenv-b9b9c86d-kql8c   1/1     Running   0          143m
+pod/httpenv-b9b9c86d-mkpfg   1/1     Running   0          143m
+pod/httpenv-b9b9c86d-xfpjn   1/1     Running   0          145m
+pod/tmp-shell                1/1     Running   0          121m
+
+NAME                 TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+service/httpenv      ClusterIP   10.111.48.123   <none>        8888/TCP   133m
+service/kubernetes   ClusterIP   10.96.0.1       <none>        443/TCP    69d
+
+NAME                      READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/httpenv   5/5     5            5           145m
+
+NAME                               DESIRED   CURRENT   READY   AGE
+replicaset.apps/httpenv-b9b9c86d   5         5         5       145m
+
+# Let's expose a NodePort so we can access it via the host IP
+(including localhost on Windows/Linux/macOS)
+> kubectl expose deployment/httpenv --port 8888 --name httpenv-np --type NodePort
+service/httpenv-np exposed
+
+> kubectl get services
+NAME         TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)          AGE
+httpenv      ClusterIP   10.111.48.123   <none>        8888/TCP         21h
+httpenv-np   NodePort    10.104.233.6    <none>        8888:32726/TCP   42s
+kubernetes   ClusterIP   10.96.0.1       <none>        443/TCP          69d
+```
+
+- NodePort service also creates a ClusterIP
+- These three service types are additive, each one
+creates the ones above it:
+  - ClusterIP
+  - NodePort
+  - LoadBalancer
+  
+#### Add a LoadBalancer Service
+- If you're on Docker Desktop, it provides a built-in LoadBalancer that publishes the --port on localhost
+
+```
+> kubectl expose deployment/httpenv --port 8888 --name httpenv-lb --type LoadBalancer
+service/httpenv-lb exposed
+
+> kubectl get services
+NAME         TYPE           CLUSTER-IP      EXTERNAL-IP   PORT(S)          AGE
+httpenv      ClusterIP      10.111.48.123   <none>        8888/TCP         22h
+httpenv-lb   LoadBalancer   10.96.172.251   <pending>     8888:32198/TCP   5s
+httpenv-np   NodePort       10.104.233.6    <none>        8888:32726/TCP   43m
+kubernetes   ClusterIP      10.96.0.1       <none>        443/TCP          69d
+> curl localhost:8888
+```
+
+- If you're on kubeadm, minikube, or microk8s
+  - No built-in LB
+  - You can still run the command, it'll just stay at "pending" (but its NodePort works)
+  
+```
+# Let's remove the Services and Deployment
+> kubectl delete service/httpenv service/httpenv-np
+> kubectl delete service/httpenv-lb deployment/httpenv
+```
+
+### Kubernetes Services DNS
+- [Kubernetes DNS Specification](https://github.com/kubernetes/dns/blob/master/docs/specification.md)
+- [CoreDNS for Kubernetes](https://coredns.io/plugins/kubernetes/)
+- Starting with 1.11, internal DNS is provided by CoreDNS
+- Like Swarm, this is DNS-Based Service Discovery
+- So far we've been using hostnames to access Services
+`> curl <hostname>`
+- But that only works for Services in the same Namespace
+```
+> kubectl get namespaces
+NAME                   STATUS   AGE
+default                Active   69d
+kube-node-lease        Active   69d
+kube-public            Active   69d
+kube-system            Active   69d
+kubernetes-dashboard   Active   69d
+```
+- Services also have a FQDN
+`> curl <service>.<namespace>.svc.cluster.local`
