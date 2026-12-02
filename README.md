@@ -3299,3 +3299,252 @@ only finished when I have a cup)
 you apply
 - This trains you for later doing GitOps (where git
 commits are automatically applied to clusters)
+
+## Moving to Declarative Kubernetes YAML
+
+### Using kubectl apply
+- [Declarative Management of Kubernetes Objects Using Configuration Files](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/declarative-config/)
+```
+# create/update resources in a file
+> kubectl apply -f myfile.yaml
+
+# create/update a whole directory of yaml
+> kubectl apply -f myyaml/
+
+# create/update from a URL
+> kubectl apply -f https://bret.run/pod.yml
+
+# Be careful, lets look at it first (browser or curl)
+
+> curl -L https://bret.run/pod
+# Win PoSH? start https://bret.run/pod.yml
+```
+### Kubernetes Configuration YAML
+- [Objects In Kubernetes](https://kubernetes.io/docs/concepts/overview/working-with-objects/)
+- Kubernetes configuration file (YAML or JSON)
+- Each file contains one or more manifests
+- Each manifest describes an API object (deployment, job, secret)
+- Each manifest needs four parts (root key:values in the file)
+  - apiVersion:
+  - kind:
+  - metadata:
+  - spec:
+- pod.yaml
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nginx
+spec:
+  containers:
+    - name: nginx
+      image: nginx:1.17.3
+      ports:
+        - containerPort: 80
+
+```
+- deployment.yaml
+```
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+spec:
+  selector:
+    matchLabels:
+      app: nginx
+  replicas: 2
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.17.3
+          ports:
+            - containerPort: 80
+
+```
+- app.yml - combined a service and a deployment
+```
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-nginx-service
+spec:
+  type: NodePort
+  ports:
+    - port: 80
+  selector:
+    app: app-nginx
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-nginx-deployment
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: app-nginx
+  template:
+    metadata:
+      labels:
+        app: app-nginx
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.17.3
+          ports:
+            - containerPort: 80
+
+```
+
+### Building Your YAML Files
+- kind: We can get a list of resources the cluster supports
+`> kubectl api-resources`
+- Notice some resources have multiple API's (old vs. new)
+- apiVersion: We can get the API versions the cluster supports
+`> kubectl api-versions`
+- metadata: only name is required
+- spec: Where all the action is at!
+
+```
+> kubectl api-resources
+NAME                                SHORTNAMES   APIVERSION                        NAMESPACED   KIND
+bindings                                         v1                                true         Binding
+componentstatuses                   cs           v1                                false        ComponentStatus
+configmaps                          cm           v1                                true         ConfigMap
+endpoints                           ep           v1                                true         Endpoints
+events                              ev           v1                                true         Event
+
+
+> kubectl api-versions
+admissionregistration.k8s.io/v1
+apiextensions.k8s.io/v1
+apiregistration.k8s.io/v1
+apps/v1
+authentication.k8s.io/v1
+authorization.k8s.io/v1
+autoscaling/v1
+autoscaling/v2
+batch/v1
+```
+
+- kind + api-versions are used together to decide wich resource you will get and which api-version will be used for the resource
+
+### Building Your YAML spec
+- [Kubernetes API Reference](https://kubernetes.io/docs/reference/#api-reference)
+- We can get all the keys each kind supports
+`> kubectl explain services --recursive`
+`> kubectl explain services.spec`
+- We can walk through the spec this way
+`> kubectl explain services.spec.type`
+- spec: can have sub spec: of other resources
+`> kubectl explain
+deployment.spec.template.spec.volumes.nfs.server`
+- We can also use docs
+  - kubernetes.io/docs/reference/#api-reference
+  
+```
+> kubectl explain services --recursive
+KIND:       Service
+VERSION:    v1
+
+DESCRIPTION:
+    Service is a named abstraction of software service (for example, mysql)
+    consisting of local port (for example 3306) that the proxy listens on, and
+    the selector that determines which pods will answer requests sent through
+    the proxy.
+
+FIELDS:
+  apiVersion    <string>
+  kind  <string>
+  metadata      <ObjectMeta>
+    annotations <map[string]string>
+    
+    
+> kubectl explain services.spec.type
+
+KIND:       Service
+VERSION:    v1
+
+FIELD: type <string>
+ENUM:
+    ClusterIP
+    ExternalName
+    LoadBalancer
+    NodePort
+
+DESCRIPTION:
+    type determines how the Service is exposed. Defaults to ClusterIP. Valid
+    options are ExternalName, ClusterIP, NodePort, and LoadBalancer. "ClusterIP"
+    allocates a cluster-internal IP address for load-balancing to endpoints.
+    Endpoints are determined by the selector or if that is not specified, by
+    manual construction of an Endpoints object or EndpointSlice objects. If    
+
+
+> kubectl explain deployment.spec.template.spec.volumes.nfs.server
+GROUP:      apps
+KIND:       Deployment
+VERSION:    v1
+
+FIELD: server <string>
+
+
+DESCRIPTION:
+    server is the hostname or IP address of the NFS server. More info:
+    https://kubernetes.io/docs/concepts/storage/volumes#nfs
+```
+
+### Dry Run CLI Changes
+The dry run feature was tweaked since Kubernetes 1.18 and the option name has changed slightly, but its purpose and functionality has not, so I didn't think it was necessary to re-record the whole video. You'll learn about how you can use dry run to test your changes before they are applied to a cluster.  The `--dry-run` option is no longer just a true/false option has as expanded to accept multiple values.
+
+The option `--dry-run` has changed to be `--dry-run=client`.
+
+`--server-dry-run` is changed to `--dry-run=server`.
+
+The two options were changed to be more consistent.  If you try to use the old options in a command, you'll get a warning to use the new format.
+
+### Dry Runs and Diff's
+- [APIServer dry-run and kubectl diff](https://kubernetes.io/blog/2019/01/14/apiserver-dry-run-and-kubectl-diff/)
+- New stuff, not out of beta yet (1.15) dry-run a create (client side only)
+`> kubectl apply -f app.yml --dry-run`
+- dry-run a create/update on server
+`> kubectl apply -f app.yml --server-dry-run`
+- see a diff visually
+`> kubectl diff -f app.yml`
+
+```
+> kubectl apply -f app.yml --dry-run=server
+service/app-nginx-service created (server dry run)
+deployment.apps/app-nginx-deployment created (server dry run)
+
+> kubectl diff -f app.yml
+```
+
+### Labels and Label Selectors
+- [Label selectors](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors)
+- [Labels and Annotations in Kubernetes](https://vsupalov.com/kubernetes-labels-annotations-difference/)
+- [Recommended Labels](https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/)
+- [Assigning Pods to Nodes](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/)
+- [Taints and Tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/)
+
+- Labels goes under metadata: in your YAML
+- Simple list of key: value for identifying your resource later by
+selecting, grouping, or filtering for it
+- Common examples include tier: frontend, app: api, env: prod,
+customer: acme.co
+- Not meant to hold complex, large, or nonidentifying info, which is what annotations are for
+- filter a get command
+`> kubectl get pods -l app=nginx`
+- apply only matching labels
+`> kubectl apply -f myfile.yaml -l app=nginx`
+
+#### Label Selectors
+- The "glue" telling Services and Deployments which pods are theirs
+- Many resources use Label Selectors to "link" resource dependencies
+- You'll see these match up in the Service and Deployment YAML
+- Use Labels and Selectors to control which pods go to which nodes
+- Taints and Tolerations also control node placement
