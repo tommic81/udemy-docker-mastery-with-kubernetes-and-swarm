@@ -3543,3 +3543,170 @@ customer: acme.co
 `> kubectl apply -f myfile.yaml -l app=nginx`
 
 #### Label Selectors
+- The "glue" telling Services and Deployments which pods are theirs
+- Many resources use Label Selectors to "link" resource dependencies
+- You'll see these match up in the Service and Deployment YAML
+- Use Labels and Selectors to control which pods go to which nodes
+- Taints and Tolerations also control node placement
+
+## Next steps and the future of Kubernetes
+- Storage and stateful workloads are harder in all systems
+- Containers make it both harder and easier than before
+- StatefulSets is a new resource type, making Pods more sticky
+- Avoid stateful workloads for first few
+deployments until you're good at the basics
+- Use db-as-a-service whenever you can
+### Storage in Kubernetes
+- [Volumes](https://kubernetes.io/docs/concepts/storage/volumes/)
+- [StatefulSets](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/)
+-  Creating and connecting Volumes: 2 types
+- Volumes
+  - Tied to lifecycle of a Pod
+  - All containers in a single Pod can share them
+- PersistentVolumes
+  - Created at the cluster level, outlives a Pod
+  - Separates storage config from Pod using it
+  - Multiple Pods can share them
+- CSI plugins are the new way to connect to storage
+
+### Ingress
+- [Set up Ingress on Minikube with the NGINX Ingress Controller](https://v1-33.docs.kubernetes.io/docs/tasks/access-application-cluster/ingress-minikube/)
+- [Traefik & Kubernetes](https://doc.traefik.io/traefik/v2.0/providers/kubernetes-crd/#traefik-ingressroute-definition)
+- [Ingress Controllers](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/)
+- [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/)
+- None of our Service types work at OSI Layer 7 (HTTP)
+- How do we route outside connections based on hostname or URL?
+- Ingress Controllers (optional) do this with 3rd party proxies
+- Nginx is popular, but Traefik, HAProxy, F5, Envoy, Istio, etc.
+- Note this is still beta (in 1.15) and becoming popular
+- Implementation is specific to Controller chosen
+
+### CRD's and The Operator Pattern
+- [Custom Resources](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/)
+- [Operator pattern](https://kubernetes.io/docs/concepts/extend-kubernetes/operator/)
+- [Operatorhub](https://operatorhub.io/)
+- [awesome-operators - Git](https://github.com/operator-framework/awesome-operators)
+- You can add 3rd party Resources and Controllers
+- This extends Kubernetes API and CLI
+- A pattern is starting to emerge of using these together
+- Operator: automate deployment and management of complex apps
+- e.g. Databases, monitoring tools, backups, and custom ingresses
+
+### Higher Deployment Abstractions
+- [docker.compose-on-kubernetes](https://github.com/docker-archive-public/docker.compose-on-kubernetes/tree/master/docs)
+- [Introducing kustomize](https://kubernetes.io/blog/2018/05/29/introducing-kustomize-template-free-configuration-customization-for-kubernetes/)
+- [kustomize - Git](https://github.com/kubernetes-sigs/kustomize)
+- [docker.app - Git](https://github.com/docker-archive-public/docker.app)
+- [Cloud Native Application Bundle](https://cnab.io/)
+- All our kubectl commands just talk to the Kubernetes API
+- Kubernetes has limited built-in templating, versioning, tracking,
+and management of your apps
+- There are now over 60 3rd party tools to do that, but many are
+defunct
+- Helm is the most popular
+- "Compose on Kubernetes" comes with Docker
+Desktop
+- Remember these are optional, and your distro
+may have a preference
+- Most distros support Helm
+
+#### Templating YAML
+- Many of the deployment tools have templating options
+- You'll need a solution as the number of environments/apps grow
+- Helm was the first "winner" in this space, but can be complex
+- Official Kustomize feature works out-of-the-box (as of 1.14)
+- `docker app` and compose-on-kubernetes are Docker's way
+
+### Kubernetes Dashboard
+- [dashboard - Git](https://github.com/kubernetes-retired/dashboard)
+- Default GUI for "upstream" Kubernetes **github.com/kubernetes/dashboard**
+- Some distributions have their own GUI (Rancher, Docker Ent,
+OpenShift)
+- Clouds don't have it by default
+- Let's you view resources and upload YAML
+
+### Kubectl Namespaces and Context
+- [Configure Access to Multiple Clusters](https://kubernetes.io/docs/tasks/access-application-cluster/configure-access-multiple-clusters/)
+- [Namespaces](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)
+- Namespaces limit scope, aka "virtual clusters"
+- Not related to Docker/Linux namespaces
+- Won't need them in small clusters
+- There are some built-in, to hide system stuff from kubectl "users"
+```
+> kubectl get namespaces
+> kubectl get all --all-namespaces
+```
+- Context changes kubectl cluster and namespace
+- See `~/.kube/config file`
+```
+> kubectl config get-contexts
+> kubectl config set*
+```
+
+```
+> kubectl get namespaces
+NAME                   STATUS   AGE
+default                Active   72d
+kube-node-lease        Active   72d
+kube-public            Active   72d
+kube-system            Active   72d
+
+> kubectl get all --all-namespaces
+NAMESPACE              NAME                                             READY   STATUS    RESTARTS      AGE
+kube-system            pod/coredns-559f6c778d-t5dkk                     1/1     Running   14 (8h ago)   72d
+kube-system            pod/etcd-minikube                                1/1     Running   14 (8h ago)   72d
+kube-system            pod/kindnet-d8hgt                                1/1     Running   14 (8h ago)   72d
+kube-system            pod/kube-apiserver-minikube                      1/1     Running   14 (8h ago)   72d
+kube-system            pod/kube-controller-manager-minikube             1/1     Running   14 (8h ago)   72d
+kube-system            pod/kube-proxy-92kjh                             1/1     Running   14 (8h ago)   72d
+kube-system            pod/kube-scheduler-minikube                      1/1     Running   14 (8h ago)   72d
+kube-system            pod/storage-provisioner                          1/1     Running   28 (8h ago)   72d
+kubernetes-dashboard   pod/dashboard-metrics-scraper-69cbd87b98-flvq6   1/1     Running   12 (8h ago)   71d
+kubernetes-dashboard   pod/kubernetes-dashboard-6df74558bd-zlrfb        1/1     Running   24 (8h ago)   71d
+
+NAMESPACE              NAME                                TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)                  AGE
+default                service/kubernetes                  ClusterIP   10.96.0.1        <none>        443/TCP                  72d
+kube-system            service/kube-dns                    ClusterIP   10.96.0.10       <none>        53/UDP,53/TCP,9153/TCP   72d
+kubernetes-dashboard   service/dashboard-metrics-scraper   ClusterIP   10.100.185.72    <none>        8000/TCP                 71d
+kubernetes-dashboard   service/kubernetes-dashboard        ClusterIP   10.104.205.245   <none>        80/TCP                   71d
+
+NAMESPACE     NAME                        DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR            AGE
+kube-system   daemonset.apps/kindnet      1         1         1       1            1           <none>                   72d
+kube-system   daemonset.apps/kube-proxy   1         1         1       1            1           kubernetes.io/os=linux   72d
+
+NAMESPACE              NAME                                        READY   UP-TO-DATE   AVAILABLE   AGE
+kube-system            deployment.apps/coredns                     1/1     1            1           72d
+kubernetes-dashboard   deployment.apps/dashboard-metrics-scraper   1/1     1            1           71d
+kubernetes-dashboard   deployment.apps/kubernetes-dashboard        1/1     1            1           71d
+
+NAMESPACE              NAME                                                   DESIRED   CURRENT   READY   AGE
+kube-system            replicaset.apps/coredns-559f6c778d                     1         1         1       72d
+kubernetes-dashboard   replicaset.apps/dashboard-metrics-scraper-69cbd87b98   1         1         1       71d
+kubernetes-dashboard   replicaset.apps/kubernetes-dashboard-6df74558bd        1         1         1       71d
+
+> kubectl config get-contexts
+CURRENT   NAME       CLUSTER    AUTHINFO   NAMESPACE
+*         minikube   minikube   minikube   default
+```
+
+### Future of Kubernetes
+- [Release Note](https://kubernetes.io/releases/notes/)
+- More focus on stability and security
+  - 1.14, 1.15, largely dull releases (a good thing!)
+  - Recent security audit has created backlog
+- Clearing away deprecated features like kubectl run generators
+- Improving features like server-side dry-run
+- More and improved Operators
+- Helm 3.0 (easier deployment, chart repos, libs)
+- More declarative-style features
+- Better Windows Server support
+- More edge cases, kubeadm HA clusters
+
+#### Related Projects
+- Kubernetes has become the "differencing and scheduling engine
+backbone" for so many new projects
+- Knative - Serverless workloads on Kubernetes
+• k3s - mini, simple Kubernetes
+• k3OS - Minimal Linux OS for k3s
+• Service Mesh - New layer in distributed app traffic
+for better control, security, and monitoring
